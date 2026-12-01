@@ -1,5 +1,6 @@
+import { API_URL } from "../config";
 import React from "react";
-const API="http://localhost:5000/api/admin/contact-messages";
+const API=`${API_URL}/api/admin/contact-messages`;
 export default function ContactMessages({onBack}) {
  const [rows,setRows]=React.useState([]),[error,setError]=React.useState("");const token=sessionStorage.getItem("adminToken");
  const load=React.useCallback(async()=>{try{const r=await fetch(API,{headers:{Authorization:`Bearer ${token}`}});const d=await r.json();if(!r.ok)throw new Error(d.message||"Unable to load messages.");setRows(Array.isArray(d)?d:[]);setError("");}catch(e){setError(e.message);}},[token]);

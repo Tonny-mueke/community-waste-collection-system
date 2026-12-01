@@ -1,3 +1,4 @@
+import { API_URL, hasSession } from "./config";
 
 import React from "react";
 
@@ -9,6 +10,9 @@ import StaffDashboard from "./pages/StaffDashboard";
 import ResidentLogin from "./pages/ResidentLogin";
 import ResidentDashboard from "./pages/ResidentDashboard";
 import ContactUs from "./pages/ContactUs";
+import ResidentRegister from "./pages/ResidentRegister";
+import DumpingReport from "./pages/DumpingReport";
+import RecyclingGuide from "./pages/RecyclingGuide";
 
 import {
   Leaf,
@@ -74,15 +78,16 @@ function App() {
   // --------------------------------------------------
 
   const [showAdminDashboard, setShowAdminDashboard] =
-    React.useState(false);
+    React.useState(() => hasSession("adminToken"));
 
   const [showStaffDashboard, setShowStaffDashboard] =
-    React.useState(false);
+    React.useState(() => hasSession("staffToken"));
 
   const [showResidentDashboard, setShowResidentDashboard] =
-    React.useState(false);
+    React.useState(() => hasSession("residentToken"));
 
   const [resident, setResident] = React.useState(null);
+  const [publicPage, setPublicPage] = React.useState("");
 
   // --------------------------------------------------
   // BACKEND CONNECTION
@@ -91,7 +96,7 @@ function App() {
   const [backendMessage, setBackendMessage] = React.useState("");
 
   React.useEffect(() => {
-    fetch("http://localhost:5000/")
+    fetch(`${API_URL}/api/health`)
       .then((response) => {
         if (!response.ok) {
           throw new Error("Backend connection failed.");
@@ -135,13 +140,37 @@ function App() {
   }
 
   // --------------------------------------------------
+  // NEW PUBLIC PAGES
+  // --------------------------------------------------
+
+  if (publicPage === "dumping") {
+    return <DumpingReport onBack={() => setPublicPage("")} />;
+  }
+
+  if (publicPage === "recycling") {
+    return <RecyclingGuide onBack={() => setPublicPage("")} />;
+  }
+
+  if (publicPage === "register") {
+    const toLogin = () => {
+      setPublicPage("");
+      setShowResidentLogin(true);
+    };
+    return <ResidentRegister onBack={toLogin} onLogin={toLogin} />;
+  }
+
+  // --------------------------------------------------
   // COLLECTION REQUEST PAGE
   // --------------------------------------------------
 
   if (showRequestForm) {
     return (
       <CollectionRequest
-        onBack={() => setShowRequestForm(false)}
+        onBack={() => {
+          setShowRequestForm(false);
+          // A logged-in resident returns to the dashboard.
+          if (hasSession("residentToken")) setShowResidentDashboard(true);
+        }}
       />
     );
   }
@@ -351,7 +380,7 @@ function App() {
         }}
         onRegister={() => {
           setShowResidentLogin(false);
-          setShowLoginOptions(true);
+          setPublicPage("register");
         }}
         onLoginSuccess={(residentData) => {
           setResident(residentData);
@@ -517,6 +546,20 @@ function App() {
                   <ArrowRight className="ml-2 inline" size={18} />
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => setPublicPage("dumping")}
+                  className="rounded-lg border border-white px-6 py-3 font-bold hover:bg-white hover:text-green-900"
+                >
+                  Report Illegal Dumping
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPublicPage("recycling")}
+                  className="rounded-lg border border-white px-6 py-3 font-bold hover:bg-white hover:text-green-900"
+                >
+                  Recycling Guide
+                </button>
                 <a
                   href="#about"
                   className="rounded-lg border border-white px-6 py-3 font-bold hover:bg-white hover:text-green-900"

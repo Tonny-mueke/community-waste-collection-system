@@ -184,6 +184,7 @@ module.exports = function createDispatchRoutes({
              s.full_name,
              s.phone,
              s.is_active,
+             s.zone_id,
              COALESCE(dl.is_on_duty, 0) AS is_on_duty,
              dl.latitude,
              dl.longitude,
@@ -217,8 +218,9 @@ module.exports = function createDispatchRoutes({
              s.full_name,
              s.phone,
              s.is_active,
+             s.zone_id,
              (
-               SELECT COUNT(*)
+          SELECT COUNT(*)
                FROM collection_requests cr
                WHERE cr.picker_id = s.id
                  AND cr.status NOT IN ('Completed', 'Cancelled')
@@ -1478,6 +1480,82 @@ module.exports = function createDispatchRoutes({
   // --------------------------------------------------
   // END OF DISPATCH ROUTES
   // --------------------------------------------------
+  // ------------------------------------------------------------
+  // ADMIN: REMOVE THE TEAM, OR CANCEL A REQUEST
+  // ------------------------------------------------------------
+  function closeOrRelease(action) {
+    return async (req, res) => {
+      let connection;
+
+      try {
+        const requestId = Number(req.params.id);
+        if (!isValidId(requestId)) {
+          return res.status(400).json({ message: "Invalid collection request ID." });
+        }
+
+        connection = await pool.getConnection();
+        await connection.beginTransaction();
+
+        const [rows] = await connection.query(
+          "SELECT * FROM collection_requests WHERE id = ? FOR UPDATE",
+          [requestId]
+        );
+
+        if (!rows.length) {
+          await connection.rollback();
+          return res.status(404).json({ message: "Collection request not found." });
+        }
+
+        const request = rows[0];
+
+        if (isClosedRequest(request.status)) {
+          await connection.rollback();
+          return res.status(409).json({ message: "This request is already closed." });
+        }
+
+        const cancelled = action === "cancel";
+        await connection.query(
+          `UPDATE collection_requests
+           SET driver_id = NULL, picker_id = NULL,
+               driver_status = 'Unassigned', picker_status = 'Unassigned',
+               status = ?
+           WHERE id = ?`,
+          [cancelled ? "Cancelled" : "Pending", requestId]
+        );
+
+        await notifyAssignmentRemoval(
+          request,
+          cancelled
+            ? `Request #${requestId} was cancelled by the administrator.`
+            : `You were removed from request #${requestId}.`,
+          connection
+        );
+        await notifyResident(
+          request,
+          cancelled ? "Request cancelled" : "Collection team changed",
+          cancelled
+            ? `Your collection request #${requestId} was cancelled.`
+            : "Your collection request is waiting for a new team.",
+          connection
+        );
+
+        await connection.commit();
+        return res.json({
+          message: cancelled ? "Request cancelled." : "Team removed from the request.",
+        });
+      } catch (error) {
+        if (connection) await connection.rollback();
+        console.error(`Request ${action} error:`, error);
+        return res.status(500).json({ message: "Unable to update this request." });
+      } finally {
+        if (connection) connection.release();
+      }
+    };
+  }
+
+  router.patch("/admin/requests/:id/unassign", verifyAdminToken, closeOrRelease("unassign"));
+  router.patch("/admin/requests/:id/cancel", verifyAdminToken, closeOrRelease("cancel"));
+
 
   return router;
 };

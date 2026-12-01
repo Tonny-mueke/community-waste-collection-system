@@ -1,3 +1,4 @@
+import { API_URL } from "../config";
 
 import React, { useState } from "react";
 import {
@@ -50,7 +51,7 @@ function ResidentRegister({ onBack, onLogin }) {
       setLoading(true);
 
       const response = await fetch(
-        "http://localhost:5000/api/residents/register",
+        `${API_URL}/api/residents/register`,
         {
           method: "POST",
           headers: {

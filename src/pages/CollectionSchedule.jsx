@@ -1,3 +1,4 @@
+import { API_URL } from "../config";
 
 import React from "react";
 import {
@@ -29,7 +30,7 @@ function CollectionSchedule({ onBack }) {
 
       try {
         const response = await fetch(
-          "http://localhost:5000/api/admin/requests",
+          `${API_URL}/api/admin/requests`,
           {
             headers: {
               Authorization: `Bearer ${token}`,

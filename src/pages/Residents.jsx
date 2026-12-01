@@ -1,3 +1,4 @@
+import { API_URL } from "../config";
 
 import React, { useEffect, useState } from "react";
 import { Users, Search, Mail, Phone, MapPin } from "lucide-react";
@@ -20,7 +21,7 @@ function Residents({ onBack }) {
 
       try {
         const response = await fetch(
-          "http://localhost:5000/api/admin/residents",
+          `${API_URL}/api/admin/residents`,
           {
             headers: {
               Authorization: `Bearer ${token}`,

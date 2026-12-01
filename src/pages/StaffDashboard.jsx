@@ -1,6 +1,9 @@
+import { API_URL } from "../config";
 
 import React from "react";
 import DriverRouteMap from "../components/DriverRouteMap";
+import Notifications from "../components/Notifications";
+import RoundPlan from "../components/RoundPlan";
 import {
   MapPin,
   Phone,
@@ -15,7 +18,7 @@ import {
   Power,
 } from "lucide-react";
 
-const API = "http://localhost:5000/api/dispatch";
+const API = `${API_URL}/api/dispatch`;
 
 function StaffDashboard({ onBack }) {
   const role = sessionStorage.getItem("staffRole");
@@ -337,6 +340,10 @@ function StaffDashboard({ onBack }) {
             Logout
           </button>
         </header>
+
+        <Notifications role="staff" />
+
+        <RoundPlan onChange={fetchJobs} />
 
         {role === "driver" && (
           <section className="rounded-xl border bg-white p-5">

@@ -1,6 +1,8 @@
+import { API_URL } from "../config";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import ResidentUpdates from "../components/ResidentUpdates";
 import PaymentPanel from "../components/PaymentPanel";
+import MpesaPrompt from "../components/MpesaPrompt";
 import {
   UserRound,
   Mail,
@@ -16,7 +18,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-const REQUESTS_API = "http://localhost:5000/api/residents/requests";
+const REQUESTS_API = `${API_URL}/api/residents/requests`;
 
 function ResidentDashboard({ resident, onLogout, onRequestCollection }) {
   const [activeTab, setActiveTab] = useState("overview");
@@ -234,7 +236,12 @@ function ResidentDashboard({ resident, onLogout, onRequestCollection }) {
           </div>
         )}
 
-        {activeTab === "payments" && <PaymentPanel requests={requests} />}
+        {activeTab === "payments" && (
+          <div className="space-y-5">
+            <MpesaPrompt requests={requests} />
+            <PaymentPanel requests={requests} />
+          </div>
+        )}
 
         {activeTab === "profile" && (
           <div className="max-w-2xl rounded-2xl bg-white p-6 shadow-sm">

@@ -1,5 +1,6 @@
+import { API_URL } from "../config";
 import React from "react";
-const API="http://localhost:5000/api/admin/payments";
+const API=`${API_URL}/api/admin/payments`;
 export default function PaymentsManagement({onBack}) {
  const [rows,setRows]=React.useState([]),[error,setError]=React.useState(""),[busy,setBusy]=React.useState(null);
  const token=sessionStorage.getItem("adminToken");

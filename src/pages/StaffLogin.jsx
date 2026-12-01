@@ -1,3 +1,4 @@
+import { API_URL } from "../config";
 import React from "react";
 import { Leaf, Lock, Mail, ArrowLeft } from "lucide-react";
 
@@ -15,7 +16,7 @@ function StaffLogin({ onBack, onLoginSuccess }) {
 
     try {
       const response = await fetch(
-        "http://localhost:5000/api/staff/login",
+        `${API_URL}/api/staff/login`,
         {
           method: "POST",
           headers: {

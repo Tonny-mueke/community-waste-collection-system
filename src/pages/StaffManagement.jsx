@@ -1,3 +1,4 @@
+import { API_URL, api } from "../config";
 
 import React from "react";
 import {
@@ -44,8 +45,8 @@ function StaffManagement({ onBack }) {
       };
 
       const [staffResponse, requestsResponse] = await Promise.all([
-        fetch("http://localhost:5000/api/admin/staff", { headers }),
-        fetch("http://localhost:5000/api/admin/requests", { headers }),
+        fetch(`${API_URL}/api/admin/staff`, { headers }),
+        fetch(`${API_URL}/api/admin/requests`, { headers }),
       ]);
 
       const staffData = await staffResponse.json();
@@ -102,7 +103,7 @@ function StaffManagement({ onBack }) {
 
     try {
       const response = await fetch(
-        "http://localhost:5000/api/admin/staff",
+        `${API_URL}/api/admin/staff`,
         {
           method: "POST",
           headers: {
@@ -165,11 +166,16 @@ function StaffManagement({ onBack }) {
       ? selected.picker_id
       : request.picker_id;
 
+    if (!driverId && !request.driver_id) {
+      setError("Select a driver first.");
+      return;
+    }
+
     setSavingRequest(requestId);
 
     try {
       const response = await fetch(
-        `http://localhost:5000/api/admin/requests/${requestId}/assign`,
+        `${API_URL}/api/dispatch/admin/requests/${requestId}/${driverId ? "assign" : "unassign"}`,
         {
           method: "PATCH",
           headers: {
@@ -206,6 +212,30 @@ function StaffManagement({ onBack }) {
       setError(err.message);
     } finally {
       setSavingRequest(null);
+    }
+  };
+
+  const [zones, setZones] = React.useState([]);
+
+  React.useEffect(() => {
+    api("/api/areas")
+      .then((areas) => setZones(areas.zones || []))
+      .catch((err) => setError(err.message));
+  }, []);
+
+  const updateStaff = async (memberId, field, body) => {
+    setError("");
+    setMessage("");
+    try {
+      const data = await api(`/api/admin/staff/${memberId}/${field}`, {
+        method: "PATCH",
+        token,
+        body,
+      });
+      setMessage(data.message);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
     }
   };
 
@@ -366,6 +396,8 @@ function StaffManagement({ onBack }) {
                     <th className="p-3">Phone</th>
                     <th className="p-3">Role</th>
                     <th className="p-3">Account Status</th>
+                    <th className="p-3">Zone</th>
+                    <th className="p-3">Action</th>
                   </tr>
                 </thead>
 
@@ -386,6 +418,38 @@ function StaffManagement({ onBack }) {
                         >
                           {isActive(member) ? "Active" : "Inactive"}
                         </span>
+                      </td>
+                      <td className="p-3">
+                        <select
+                          aria-label={`Zone for ${member.full_name}`}
+                          value={member.zone_id ?? ""}
+                          onChange={(e) =>
+                            updateStaff(member.id, "zone", {
+                              zone_id: e.target.value || null,
+                            })
+                          }
+                          className="rounded-lg border p-2"
+                        >
+                          <option value="">No zone</option>
+                          {zones.map((zone) => (
+                            <option key={zone.id} value={zone.id}>
+                              {zone.name}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="p-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateStaff(member.id, "active", {
+                              is_active: !isActive(member),
+                            })
+                          }
+                          className="font-semibold text-green-700"
+                        >
+                          {isActive(member) ? "Deactivate" : "Activate"}
+                        </button>
                       </td>
                     </tr>
                   ))}

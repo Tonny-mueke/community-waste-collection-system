@@ -1,3 +1,4 @@
+import { API_URL, api } from "../config";
 
 import React from "react";
 import {
@@ -15,7 +16,7 @@ import {
 } from "lucide-react";
 import "leaflet/dist/leaflet.css";
 
-const API = "http://localhost:5000/api/dispatch";
+const API = `${API_URL}/api/dispatch`;
 
 function isLocationFresh(updatedAt) {
   if (!updatedAt) return false;
@@ -106,6 +107,40 @@ function AdminDispatchCentre({ onBack }) {
 
     return () => clearInterval(timer);
   }, [fetchOverview]);
+
+  const [zoneNames, setZoneNames] = React.useState({});
+
+  React.useEffect(() => {
+    api("/api/areas")
+      .then((areas) =>
+        setZoneNames(Object.fromEntries(areas.zones.map((zone) => [zone.id, zone.name])))
+      )
+      .catch(() => setZoneNames({}));
+  }, []);
+
+  async function changeRequest(request, action) {
+    const question =
+      action === "cancel"
+        ? `Cancel request #${request.id}? This cannot be undone.`
+        : `Remove the team from request #${request.id}?`;
+    if (!window.confirm(question)) return;
+
+    try {
+      const result = await api(`/api/dispatch/admin/requests/${request.id}/${action}`, {
+        method: "PATCH",
+        token,
+      });
+      setAssignments((previous) => {
+        const updated = { ...previous };
+        delete updated[request.id];
+        return updated;
+      });
+      alert(result.message);
+      await fetchOverview({ quiet: true });
+    } catch (err) {
+      alert(err.message);
+    }
+  }
 
   function updateSelection(requestId, field, value) {
     setAssignments((previous) => ({
@@ -492,6 +527,10 @@ function AdminDispatchCentre({ onBack }) {
                           {request.waste_type} · {request.collection_date}
                         </p>
 
+                        <p className="text-sm text-slate-600">
+                          Zone: {zoneNames[request.zone_id] || "Not set"}
+                        </p>
+
                         <p className="text-sm font-semibold text-green-700">
                           {request.status}
                         </p>
@@ -543,7 +582,7 @@ function AdminDispatchCentre({ onBack }) {
                                 Number(request.driver_id) !== Number(driver.id)
                               }
                             >
-                              {driver.full_name} —{" "}
+                              {driver.full_name}{driver.zone_id ? ` (${zoneNames[driver.zone_id] || "zone"})` : ""} —{" "}
                               {driver.is_available
                                 ? "Available"
                                 : Number(request.driver_id) === Number(driver.id)
@@ -583,7 +622,7 @@ function AdminDispatchCentre({ onBack }) {
                                 Number(request.picker_id) !== Number(picker.id)
                               }
                             >
-                              {picker.full_name} —{" "}
+                              {picker.full_name}{picker.zone_id ? ` (${zoneNames[picker.zone_id] || "zone"})` : ""} —{" "}
                               {picker.is_available
                                 ? "Available"
                                 : Number(request.picker_id) === Number(picker.id)
@@ -600,6 +639,23 @@ function AdminDispatchCentre({ onBack }) {
                       className="mt-3 rounded-lg bg-green-700 px-5 py-2 font-semibold text-white hover:bg-green-800"
                     >
                       {request.driver_id ? "Reassign Team" : "Approve & Assign Team"}
+                    </button>
+
+                    {request.driver_id && (
+                      <button
+                        type="button"
+                        onClick={() => changeRequest(request, "unassign")}
+                        className="ml-2 mt-3 rounded-lg border border-slate-400 px-4 py-2 font-semibold"
+                      >
+                        Remove Team
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => changeRequest(request, "cancel")}
+                      className="ml-2 mt-3 rounded-lg border border-red-700 px-4 py-2 font-semibold text-red-700"
+                    >
+                      Cancel Request
                     </button>
                   </article>
                 );

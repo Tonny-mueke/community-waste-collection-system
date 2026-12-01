@@ -1,3 +1,4 @@
+import { API_URL, api } from "../config";
 
 import React from "react";
 import CollectionSchedule from "./CollectionSchedule";
@@ -6,6 +7,12 @@ import StaffManagement from "./StaffManagement";
 import AdminDispatchCentre from "../components/AdminDispatchCentre";
 import PaymentsManagement from "./PaymentsManagement";
 import ContactMessages from "./ContactMessages";
+import OperationsDashboard from "./OperationsDashboard";
+import DumpingManagement from "./DumpingManagement";
+import AreasAndPrices from "./AreasAndPrices";
+import ZoneRounds from "./ZoneRounds";
+import CountyAdmins from "./CountyAdmins";
+import Notifications from "../components/Notifications";
 
 import {
   Leaf,
@@ -40,6 +47,15 @@ function AdminDashboard({ onBack }) {
   const [showPayments, setShowPayments] = React.useState(false);
   const [showContactMessages, setShowContactMessages] = React.useState(false);
 
+  const [extraPage, setExtraPage] = React.useState("");
+  const [isNational, setIsNational] = React.useState(false);
+
+  React.useEffect(() => {
+    api("/api/admin/me", { token: sessionStorage.getItem("adminToken") })
+      .then((me) => setIsNational(me.county_id === null))
+      .catch(() => setIsNational(false));
+  }, []);
+
   // --------------------------------------------------
   // LOGOUT
   // --------------------------------------------------
@@ -69,7 +85,7 @@ function AdminDashboard({ onBack }) {
       setError("");
 
       const response = await fetch(
-        "http://localhost:5000/api/admin/requests",
+        `${API_URL}/api/admin/requests`,
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -121,7 +137,7 @@ function AdminDashboard({ onBack }) {
       setError("");
 
       const response = await fetch(
-        `http://localhost:5000/api/admin/requests/${requestId}/date`,
+        `${API_URL}/api/admin/requests/${requestId}/date`,
         {
           method: "PATCH",
           headers: {
@@ -274,6 +290,25 @@ function AdminDashboard({ onBack }) {
   );
 }
 
+  if (extraPage) {
+    const Page = {
+      operations: OperationsDashboard,
+      dumping: DumpingManagement,
+      areas: AreasAndPrices,
+      rounds: ZoneRounds,
+      admins: CountyAdmins,
+    }[extraPage];
+    return <Page onBack={() => setExtraPage("")} />;
+  }
+
+  const extraLinks = [
+    ["operations", "Operations Dashboard"],
+    ["dumping", "Dumping Reports"],
+    ["areas", "Areas and Prices"],
+    ["rounds", "Zone Rounds"],
+    ...(isNational ? [["admins", "County Admins"]] : []),
+  ];
+
   if (showPayments) return <PaymentsManagement onBack={() => { setShowPayments(false); fetchRequests({ quiet: true }); }} />;
   if (showContactMessages) return <ContactMessages onBack={() => setShowContactMessages(false)} />;
 
@@ -372,6 +407,11 @@ function AdminDashboard({ onBack }) {
   <Bell size={20} /> Contact Messages
 </button>
 
+            {extraLinks.map(([key, label]) => (
+              <button key={key} type="button" onClick={() => setExtraPage(key)} className="flex w-full items-center gap-3 rounded-lg px-4 py-3 text-left text-green-100 hover:bg-green-800">
+                <MapPin size={20} /> {label}
+              </button>
+            ))}
           </nav>
 
           <button
@@ -388,6 +428,21 @@ function AdminDashboard({ onBack }) {
         {/* MAIN CONTENT */}
 
         <main className="min-w-0 flex-1">
+          <div className="space-y-3 px-5 pt-4 sm:px-8">
+            <div className="flex flex-wrap gap-2 md:hidden">
+              {[
+                ["Dispatch", () => setShowDispatchCentre(true)],
+                ["Staff", () => setShowStaffManagement(true)],
+                ["Payments", () => setShowPayments(true)],
+                ...extraLinks.map(([key, label]) => [label, () => setExtraPage(key)]),
+              ].map(([label, open]) => (
+                <button key={label} type="button" onClick={open} className="rounded-lg border border-green-700 px-3 py-2 text-sm font-semibold text-green-800">
+                  {label}
+                </button>
+              ))}
+            </div>
+            <Notifications role="admin" />
+          </div>
 
           {/* HEADER */}
 

@@ -24,9 +24,30 @@ require("dotenv").config();
 
 const pool = require("./db");
 
+const path = require("path");
+const fs = require("fs");
+const rateLimit = require("./rateLimit");
+const countyAccess = require("./countyAccess");
+const rounds = require("./roundRoutes");
+const { deliverNotifications } = require("./integrations");
+
 
 
 const app = express();
+
+// Set TRUST_PROXY=1 when the app runs behind a hosting provider's proxy.
+if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY));
+
+const emailKey = (req) => String(req.body?.email || "").trim().toLowerCase();
+
+const loginLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  key: emailKey,
+  message: "Too many login attempts. Please wait 15 minutes.",
+});
+
+const formLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 20 });
 
 
 
@@ -42,7 +63,9 @@ app.use(
 
   cors({
 
-    origin: "http://localhost:5173",
+    origin: (process.env.CLIENT_ORIGIN || "http://localhost:5173")
+      .split(",")
+      .map((value) => value.trim()),
 
   })
 
@@ -476,6 +499,14 @@ function validateCollectionRequest(body) {
 
 
 
+// The built website (npm run build) is served by this server when hosted.
+const WEBSITE = path.join(__dirname, "..", "dist");
+if (fs.existsSync(WEBSITE)) app.use(express.static(WEBSITE));
+
+app.get("/api/health", (req, res) => {
+  res.json({ message: "WasteSmart backend is running successfully!" });
+});
+
 app.get("/", (req, res) => {
 
   res.json({
@@ -546,9 +577,7 @@ function verifyAdminToken(req, res, next) {
 
     req.admin = decoded;
 
-
-
-    return next();
+    return countyAccess(pool, req, res, next);
 
   } catch (error) {
 
@@ -778,7 +807,7 @@ function optionalResidentToken(req, res, next) {
 
 
 
-app.post("/api/residents/register", async (req, res) => {
+app.post("/api/residents/register", formLimit, async (req, res) => {
 
   try {
 
@@ -980,7 +1009,7 @@ app.post("/api/residents/register", async (req, res) => {
 
 
 
-app.post("/api/residents/login", async (req, res) => {
+app.post("/api/residents/login", loginLimit, async (req, res) => {
 
   try {
 
@@ -1184,6 +1213,21 @@ app.post("/api/requests", optionalResidentToken, async (req, res) => {
 
 
 
+    // Zone chosen on the form, and the price at the time of the request.
+    let zoneId = null;
+    if (isValidId(req.body.zone_id)) {
+      const [zones] = await pool.query("SELECT id FROM zones WHERE id = ?", [
+        Number(req.body.zone_id),
+      ]);
+      zoneId = zones.length ? zones[0].id : null;
+    }
+
+    const [prices] = await pool.query(
+      "SELECT amount FROM waste_prices WHERE waste_type = ?",
+      [waste_type]
+    );
+    const price = prices.length ? prices[0].amount : null;
+
     const [result] = await pool.query(
 
       `INSERT INTO collection_requests
@@ -1194,11 +1238,12 @@ app.post("/api/requests", optionalResidentToken, async (req, res) => {
 
          resident_id, latitude, longitude, estate,
 
-         building_name, house_number, landmark, directions
+         building_name, house_number, landmark, directions,
+        zone_id, price_kes
 
        )
 
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 
       [
 
@@ -1227,6 +1272,8 @@ app.post("/api/requests", optionalResidentToken, async (req, res) => {
         landmark,
 
         directions,
+        zoneId,
+        price,
 
       ]
 
@@ -1296,7 +1343,7 @@ app.get(
 
            cr.waste_type, cr.collection_date, cr.status, cr.driver_status,
 
-           cr.picker_status, cr.created_at, cr.collected_at, cr.completed_at,
+           cr.picker_status, cr.price_kes, cr.created_at, cr.collected_at, cr.completed_at,
 
            d.full_name AS driver_name, d.phone AS driver_phone,
 
@@ -1352,7 +1399,7 @@ app.get(
 
 
 
-app.post("/api/admin/login", async (req, res) => {
+app.post("/api/admin/login", loginLimit, async (req, res) => {
 
   try {
 
@@ -1704,9 +1751,9 @@ app.post("/api/admin/staff", verifyAdminToken, async (req, res) => {
 
       `INSERT INTO staff
 
-       (full_name, email, phone, password_hash, role)
+       (full_name, email, phone, password_hash, role, county_id)
 
-       VALUES (?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?)`,
 
       [
 
@@ -1719,6 +1766,7 @@ app.post("/api/admin/staff", verifyAdminToken, async (req, res) => {
         passwordHash,
 
         role,
+        req.admin.county_id,
 
       ]
 
@@ -1774,7 +1822,7 @@ app.get("/api/admin/staff", verifyAdminToken, async (req, res) => {
 
     const [staffMembers] = await pool.query(
 
-      `SELECT id, full_name, email, phone, role, is_active, created_at
+      `SELECT id, full_name, email, phone, role, is_active, zone_id, created_at
 
        FROM staff
 
@@ -1801,390 +1849,6 @@ app.get("/api/admin/staff", verifyAdminToken, async (req, res) => {
   }
 
 });
-
-
-
-// ---------------- LEGACY ADMIN ASSIGNMENT ROUTE ----------------
-
-//
-
-// Kept for compatibility with existing admin screens.
-
-// The Dispatch Centre should use /api/dispatch/admin/requests/:id/assign.
-
-
-
-app.patch(
-
-  "/api/admin/requests/:id/assign",
-
-  verifyAdminToken,
-
-  async (req, res) => {
-
-    let connection;
-
-
-
-    try {
-
-      const requestId = Number(req.params.id);
-
-      const { driver_id, picker_id } = req.body;
-
-
-
-      if (!isValidId(requestId)) {
-
-        return res.status(400).json({
-
-          message: "Invalid collection request ID.",
-
-        });
-
-      }
-
-
-
-      if (
-
-        driver_id === undefined ||
-
-        driver_id === null ||
-
-        !isValidId(driver_id) ||
-
-        (picker_id !== undefined &&
-
-          picker_id !== null &&
-
-          !isValidId(picker_id))
-
-      ) {
-
-        return res.status(400).json({
-
-          message: "A valid driver ID is required.",
-
-        });
-
-      }
-
-
-
-      const driverId = Number(driver_id);
-
-      const pickerId =
-
-        picker_id === undefined || picker_id === null
-
-          ? null
-
-          : Number(picker_id);
-
-
-
-      connection = await pool.getConnection();
-
-      await connection.beginTransaction();
-
-
-
-      const [requests] = await connection.query(
-
-        `SELECT *
-
-         FROM collection_requests
-
-         WHERE id = ?
-
-         FOR UPDATE`,
-
-        [requestId]
-
-      );
-
-
-
-      if (!requests.length) {
-
-        await connection.rollback();
-
-        return res.status(404).json({
-
-          message: "Collection request not found.",
-
-        });
-
-      }
-
-
-
-      const request = requests[0];
-
-
-
-      if (["Completed", "Cancelled"].includes(request.status)) {
-
-        await connection.rollback();
-
-        return res.status(409).json({
-
-          message: "This request can no longer be assigned.",
-
-        });
-
-      }
-
-
-
-      const [drivers] = await connection.query(
-
-        `SELECT id
-
-         FROM staff
-
-         WHERE id = ?
-
-           AND role = 'driver'
-
-           AND is_active = 1
-
-         FOR UPDATE`,
-
-        [driverId]
-
-      );
-
-
-
-      if (!drivers.length) {
-
-        await connection.rollback();
-
-        return res.status(400).json({
-
-          message: "Selected driver is invalid or inactive.",
-
-        });
-
-      }
-
-
-
-      const [driverLocation] = await connection.query(
-
-        `SELECT is_on_duty, updated_at
-
-         FROM driver_locations
-
-         WHERE driver_id = ?
-
-         FOR UPDATE`,
-
-        [driverId]
-
-      );
-
-
-
-      if (
-
-        !driverLocation.length ||
-
-        !driverLocation[0].is_on_duty ||
-
-        new Date(driverLocation[0].updated_at).getTime() <
-
-          Date.now() - 2 * 60 * 1000
-
-      ) {
-
-        await connection.rollback();
-
-        return res.status(409).json({
-
-          message: "The selected driver is off duty or has stale GPS.",
-
-        });
-
-      }
-
-
-
-      const [busyDrivers] = await connection.query(
-
-        `SELECT id
-
-         FROM collection_requests
-
-         WHERE driver_id = ?
-
-           AND id <> ?
-
-           AND status NOT IN ('Completed', 'Cancelled')
-
-         LIMIT 1`,
-
-        [driverId, requestId]
-
-      );
-
-
-
-      if (busyDrivers.length) {
-
-        await connection.rollback();
-
-        return res.status(409).json({
-
-          message: "The selected driver already has an active job.",
-
-        });
-
-      }
-
-
-
-      if (pickerId !== null) {
-
-        const [pickers] = await connection.query(
-
-          `SELECT id
-
-           FROM staff
-
-           WHERE id = ?
-
-             AND role = 'picker'
-
-             AND is_active = 1
-
-           FOR UPDATE`,
-
-          [pickerId]
-
-        );
-
-
-
-        if (!pickers.length) {
-
-          await connection.rollback();
-
-          return res.status(400).json({
-
-            message: "Selected picker is invalid or inactive.",
-
-          });
-
-        }
-
-
-
-        const [busyPickers] = await connection.query(
-
-          `SELECT id
-
-           FROM collection_requests
-
-           WHERE picker_id = ?
-
-             AND id <> ?
-
-             AND status NOT IN ('Completed', 'Cancelled')
-
-           LIMIT 1`,
-
-          [pickerId, requestId]
-
-        );
-
-
-
-        if (busyPickers.length) {
-
-          await connection.rollback();
-
-          return res.status(409).json({
-
-            message: "The selected picker already has an active job.",
-
-          });
-
-        }
-
-      }
-
-
-
-      await connection.query(
-
-        `UPDATE collection_requests
-
-         SET driver_id = ?,
-
-             picker_id = ?,
-
-             driver_status = 'Assigned',
-
-             picker_status = ?,
-
-             status = 'Scheduled'
-
-         WHERE id = ?`,
-
-        [
-
-          driverId,
-
-          pickerId,
-
-          pickerId === null ? "Unassigned" : "Assigned",
-
-          requestId,
-
-        ]
-
-      );
-
-
-
-      await connection.commit();
-
-
-
-      return res.json({
-
-        message: "Staff assignment updated successfully.",
-
-      });
-
-    } catch (error) {
-
-      if (connection) await connection.rollback();
-
-
-
-      console.error("Legacy assignment error:", error);
-
-
-
-      return res.status(500).json({
-
-        message: "Unable to assign staff to this request.",
-
-      });
-
-    } finally {
-
-      if (connection) connection.release();
-
-    }
-
-  }
-
-);
 
 
 
@@ -2456,7 +2120,7 @@ app.patch(
 
 
 
-app.post("/api/staff/login", async (req, res) => {
+app.post("/api/staff/login", loginLimit, async (req, res) => {
 
   try {
 
@@ -3019,12 +2683,11 @@ app.post("/api/payments", optionalResidentToken, async (req, res) => {
     }
 
     const requestId = Number(req.body.request_id);
-    const amount = Number(req.body.amount);
-    const method = String(req.body.payment_method || "").trim();
+        const method = String(req.body.payment_method || "").trim();
     const reference = String(req.body.transaction_reference || "").trim().toUpperCase();
 
-    if (!Number.isSafeInteger(requestId) || requestId <= 0 || !Number.isFinite(amount) || amount <= 0) {
-      return res.status(400).json({ message: "Choose a request and enter a valid amount." });
+    if (!Number.isSafeInteger(requestId) || requestId <= 0) {
+      return res.status(400).json({ message: "Choose a collection request." });
     }
     if (!["M-Pesa", "Cash"].includes(method)) {
       return res.status(400).json({ message: "Choose M-Pesa or Cash." });
@@ -3034,12 +2697,24 @@ app.post("/api/payments", optionalResidentToken, async (req, res) => {
     }
 
     const [requests] = await pool.query(
-      `SELECT id FROM collection_requests
+      `SELECT id, waste_type, price_kes FROM collection_requests
        WHERE id = ? AND resident_id = ? AND status <> 'Cancelled'`,
       [requestId, req.resident.residentId]
     );
     if (!requests.length) {
       return res.status(404).json({ message: "The collection request was not found for your account." });
+    }
+
+    let amount = Number(requests[0].price_kes);
+    if (!amount) {
+      const [prices] = await pool.query(
+        "SELECT amount FROM waste_prices WHERE waste_type = ?",
+        [requests[0].waste_type]
+      );
+      amount = prices.length ? Number(prices[0].amount) : 0;
+    }
+    if (!amount) {
+      return res.status(409).json({ message: "The price for this waste type has not been set yet." });
     }
 
     const [pending] = await pool.query(
@@ -3138,7 +2813,7 @@ app.patch("/api/admin/payments/:id", verifyAdminToken, async (req, res) => {
   }
 });
 
-app.post("/api/contact", async (req, res) => {
+app.post("/api/contact", formLimit, async (req, res) => {
   try {
     const name = String(req.body.name || "").trim();
     const email = String(req.body.email || "").trim();
@@ -3218,6 +2893,18 @@ app.use(
 
 
 
+// Counties, zones, prices, dumping reports and analytics.
+app.use(
+  "/api",
+  require("./platformRoutes")({ pool, verifyAdminToken })
+);
+
+
+// Zone rounds, county administrators and M-Pesa.
+app.use("/api", rounds.routes({ pool, verifyAdminToken, verifyStaffToken }));
+app.use("/api", require("./mpesaRoutes")({ pool, optionalResidentToken }));
+
+
 // ============================================================
 
 // 9. 404 HANDLER
@@ -3295,6 +2982,24 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 5000;
 
 
+
+// Background tasks: weekly zone rounds, then SMS and email delivery.
+const repeat = (task, milliseconds) => {
+  let running = false;
+  setInterval(async () => {
+    if (running) return;
+    running = true;
+    try {
+      await task(pool);
+    } catch (error) {
+      console.error("Background task failed:", error.message);
+    } finally {
+      running = false;
+    }
+  }, milliseconds).unref();
+};
+repeat(rounds.runSchedules, 10 * 60 * 1000);
+repeat(deliverNotifications, 30 * 1000);
 
 app.listen(PORT, () => {
 

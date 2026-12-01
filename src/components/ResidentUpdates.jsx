@@ -1,7 +1,8 @@
+import { API_URL } from "../config";
 import React from "react";
 import { Bell, CheckCircle, Truck, MapPin, RefreshCw } from "lucide-react";
 
-const API = "http://localhost:5000/api/dispatch";
+const API = `${API_URL}/api/dispatch`;
 
 function ResidentUpdates() {
   const [requests, setRequests] = React.useState([]);

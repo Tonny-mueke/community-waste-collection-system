@@ -1,7 +1,8 @@
+import { API_URL } from "../config";
 import React from "react";
 import { Mail, Phone, MapPin, Send, ArrowLeft } from "lucide-react";
 
-const API = "http://localhost:5000/api/contact";
+const API = `${API_URL}/api/contact`;
 
 export default function ContactUs({ onBack }) {
   const [form, setForm] = React.useState({ name: "", email: "", phone: "", subject: "General enquiry", message: "" });

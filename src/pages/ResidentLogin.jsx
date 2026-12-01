@@ -1,3 +1,4 @@
+import { API_URL } from "../config";
 
 import React, { useState } from "react";
 import { Mail, Lock, ArrowLeft, Recycle } from "lucide-react";
@@ -16,7 +17,7 @@ function ResidentLogin({ onBack, onRegister, onLoginSuccess }) {
       setLoading(true);
 
       const response = await fetch(
-        "http://localhost:5000/api/residents/login",
+        `${API_URL}/api/residents/login`,
         {
           method: "POST",
           headers: {

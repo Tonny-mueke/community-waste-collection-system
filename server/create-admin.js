@@ -29,7 +29,11 @@ async function resetAdmin() {
           );
 
           if (result.affectedRows === 0) {
-            console.log("Administrator email not found.");
+            await db.execute(
+              "INSERT INTO admins (email, password_hash) VALUES (?, ?)",
+              [cleanEmail, passwordHash]
+            );
+            console.log("National administrator created.");
           } else {
             console.log("Administrator password updated successfully!");
           }

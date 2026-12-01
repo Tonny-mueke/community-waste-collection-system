@@ -1,6 +1,7 @@
+import { API_URL, api } from "../config";
 
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
 
@@ -59,6 +60,14 @@ function CollectionRequest({ onBack }) {
   const [successMessage, setSuccessMessage] = useState("");
 
 
+
+  const [areas, setAreas] = useState({ zones: [], estates: [] });
+  const [zoneId, setZoneId] = useState("");
+
+  // The form still works if the area list cannot be loaded.
+  useEffect(() => {
+    api("/api/areas").then(setAreas).catch(() => {});
+  }, []);
 
   function handleChange(event) {
 
@@ -216,7 +225,7 @@ function CollectionRequest({ onBack }) {
 
       const response = await fetch(
 
-        "http://localhost:5000/api/requests",
+        `${API_URL}/api/requests`,
 
         {
 
@@ -243,6 +252,7 @@ function CollectionRequest({ onBack }) {
             location: formData.location,
 
             estate: formData.estate,
+            zone_id: zoneId || null,
 
             building_name: formData.building_name,
 
@@ -323,6 +333,8 @@ function CollectionRequest({ onBack }) {
 
 
       setPosition(null);
+
+      setZoneId("");
 
       setGpsMessage("");
 
@@ -589,6 +601,32 @@ function CollectionRequest({ onBack }) {
 
 
               <div>
+                <label htmlFor="zone" className="mb-2 block font-semibold">
+                  Zone
+                </label>
+                <select
+                  id="zone"
+                  value={zoneId}
+                  onChange={(event) => setZoneId(event.target.value)}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-4 py-3 outline-none focus:border-green-600"
+                >
+                  <option value="">I am not sure</option>
+                  {areas.zones.map((zone) => (
+                    <option key={zone.id} value={zone.id}>
+                      {zone.name}
+                    </option>
+                  ))}
+                </select>
+                <datalist id="estate-list">
+                  {areas.estates
+                    .filter((estate) => !zoneId || String(estate.zone_id) === zoneId)
+                    .map((estate) => (
+                      <option key={estate.id} value={estate.name} />
+                    ))}
+                </datalist>
+              </div>
+
+              <div>
 
                 <label className="mb-2 block font-semibold">
 
@@ -601,6 +639,7 @@ function CollectionRequest({ onBack }) {
                 <input
 
                   name="estate"
+                  list="estate-list"
 
                   value={formData.estate}
 
